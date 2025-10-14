@@ -5,8 +5,8 @@ local config = {
 	port = 9090,
 	session_id = nil,
 	auto_start_server = true,
-	server_path = "/home/ranjith/Workspaces/cpp/Projects/MayaFlux/build/lila_server",
-	server_args = { "-v", "-l", "INFO" },
+	server_path = "lila_server",
+	server_args = { "-l", "INFO" },
 	notification_timeout = 3000,
 }
 
