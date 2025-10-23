@@ -1,67 +1,365 @@
-local connection = require("lila.connection")
 local extraction = require("lila.code_extraction")
 
-local commands = {}
+local M = {}
 
-local cmd = vim.api.nvim_create_user_command
+local session = nil
 
-function commands.setup()
-	cmd("LilaEvalLine", function()
-		local code = extraction.get_current_line()
-		if code and code ~= "" then
-			connection.send_code(code, { log_to_buffer = true })
+---Initialize with session instance
+---@param session_instance Session The global session instance
+function M.init(session_instance)
+	session = session_instance
+end
+
+---Evaluate current line
+function M.eval_line()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	local code = extraction.get_current_line()
+	if code and code ~= "" then
+		session:send(code, { log_input = true })
+	else
+		vim.notify("Lila: Empty line", vim.log.levels.WARN)
+	end
+end
+
+---Evaluate visual selection
+function M.eval_selection()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	local code = extraction.get_visual_selection()
+	if code and code ~= "" then
+		session:send(code, { log_input = true })
+	else
+		vim.notify("Lila: No visual selection", vim.log.levels.WARN)
+	end
+end
+
+---Evaluate entire buffer
+function M.eval_buffer()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	local code = extraction.get_buffer_content()
+	if code and code ~= "" then
+		session:send(code, { log_input = true })
+	else
+		vim.notify("Lila: Empty buffer", vim.log.levels.WARN)
+	end
+end
+
+---Evaluate treesitter node at cursor
+function M.eval_node()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	local code, context, err = extraction.get_treesitter_node_with_context()
+
+	if err then
+		vim.notify("Lila: " .. err, vim.log.levels.WARN)
+		return
+	end
+
+	if code and code ~= "" then
+		-- Optionally notify what was extracted
+		if context then
+			vim.notify("Lila: Evaluating " .. context, vim.log.levels.INFO)
 		end
+		session:send(code, { log_input = true })
+	else
+		vim.notify("Lila: No code extracted from treesitter node", vim.log.levels.WARN)
+	end
+end
+
+---Start server
+function M.start_server()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:start_server()
+end
+
+---Stop server
+function M.stop_server()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:stop_server()
+end
+
+---Restart server
+function M.restart_server()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:restart_server()
+end
+
+---Toggle server terminal
+function M.toggle_server_terminal()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:toggle_server_terminal()
+end
+
+---Show server terminal
+function M.show_server_terminal()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:show_server_terminal()
+end
+
+---Hide server terminal
+function M.hide_server_terminal()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:hide_server_terminal()
+end
+
+---Connect to server
+function M.connect()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:connect_client()
+end
+
+---Disconnect from server
+function M.disconnect()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:disconnect_client()
+end
+
+---Show output buffer
+function M.show_output()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:show_output()
+end
+
+---Toggle output buffer
+function M.toggle_output()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:toggle_output()
+end
+
+---Hide output buffer
+function M.hide_output()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:hide_output()
+end
+
+---Clear output buffer
+function M.clear_output()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:clear_output()
+end
+
+---Show status
+function M.show_status()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	local status = session:get_status()
+	local lines = {
+		"Lila Status:",
+		"",
+		"Session ID: " .. status.session_id,
+		"",
+		"Server:",
+		"  Running: " .. tostring(status.server.running),
+		"  State: " .. status.server.state,
+		"",
+		"Client:",
+		"  Connected: " .. tostring(status.client.connected),
+		"  State: " .. status.client.state,
+	}
+	vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+end
+
+---Setup user commands
+function M.setup_commands()
+	local cmd = vim.api.nvim_create_user_command
+
+	-- Code evaluation commands
+	cmd("LilaEvalLine", function()
+		M.eval_line()
 	end, { desc = "Evaluate current line" })
 
 	cmd("LilaEvalSelection", function()
-		local code = extraction.get_visual_selection()
-		if code and code ~= "" then
-			connection.send_code(code, { log_to_buffer = true })
-		else
-			vim.notify("Lila: No visual selection", vim.log.levels.WARN)
-		end
+		M.eval_selection()
 	end, { range = true, desc = "Evaluate visual selection" })
 
 	cmd("LilaEvalBuffer", function()
-		local code = extraction.get_buffer_content()
-		connection.send_code(code, { log_to_buffer = true })
+		M.eval_buffer()
 	end, { desc = "Evaluate entire buffer" })
 
 	cmd("LilaEvalNode", function()
-		local code, err = extraction.get_treesitter_node()
-		if err then
-			vim.notify("Lila: " .. err, vim.log.levels.WARN)
-		elseif code and code ~= "" then
-			connection.send_code(code, { log_to_buffer = true })
-		else
-			vim.notify("Lila: No code extracted from treesitter node", vim.log.levels.WARN)
-		end
+		M.eval_node()
 	end, { desc = "Evaluate treesitter node at cursor" })
 
+	-- Server management commands
+	cmd("LilaStartServer", function()
+		M.start_server()
+	end, { desc = "Start Lila server" })
+
+	cmd("LilaStopServer", function()
+		M.stop_server()
+	end, { desc = "Stop Lila server" })
+
+	cmd("LilaRestartServer", function()
+		M.restart_server()
+	end, { desc = "Restart Lila server" })
+
+	cmd("LilaToggleServerTerminal", function()
+		M.toggle_server_terminal()
+	end, { desc = "Toggle server terminal" })
+
+	cmd("LilaShowServerTerminal", function()
+		M.show_server_terminal()
+	end, { desc = "Show server terminal" })
+
+	cmd("LilaHideServerTerminal", function()
+		M.hide_server_terminal()
+	end, { desc = "Hide server terminal" })
+
+	-- Client management commands
+	cmd("LilaConnect", function()
+		M.connect()
+	end, { desc = "Connect to Lila server" })
+
+	cmd("LilaDisconnect", function()
+		M.disconnect()
+	end, { desc = "Disconnect from Lila server" })
+
+	-- Output buffer commands
 	cmd("LilaShowOutput", function()
-		connection._create_terminal_buffer()
+		M.show_output()
 	end, { desc = "Show Lila output buffer" })
 
-	cmd("LilaConnect", function()
-		connection.connect()
-	end, { desc = "Show Lila output buffer" })
+	cmd("LilaToggleOutput", function()
+		M.toggle_output()
+	end, { desc = "Toggle Lila output buffer" })
+
+	cmd("LilaHideOutput", function()
+		M.hide_output()
+	end, { desc = "Hide Lila output buffer" })
+
+	cmd("LilaClearOutput", function()
+		M.clear_output()
+	end, { desc = "Clear Lila output buffer" })
+
+	-- Status command
+	cmd("LilaStatus", function()
+		M.show_status()
+	end, { desc = "Show Lila status" })
 end
 
-function commands.default_keymaps()
+---Setup default keymaps
+function M.setup_keymaps()
 	local map = vim.keymap.set
 
-	map("n", "<leader>le", "<cmd>LilaEvalLine<cr>", { desc = "Eval current line" })
+	map("n", "<leader>le", function()
+		M.eval_line()
+	end, { desc = "Lila: Eval line" })
 
-	map({ "v", "x" }, "<leader>le", "<cmd>LilaEvalSelection<cr>", { desc = "Eval visual selection" })
+	map(
+		{ "v", "x" },
+		"<leader>le",
+		"<Esc><Cmd>lua require('lila.commands').eval_selection()<CR>",
+		{ desc = "Lila: Eval selection" }
+	)
 
-	map("n", "<leader>ls", "<cmd>lua require('lila.connection').launch_server()<cr>", { desc = "Start Lila server" })
-	map("n", "<leader>lt", "<cmd>lua require('lila.connection').terminate_server()<cr>", { desc = "Stop Lila server" })
-	map("n", "<leader>lr", "<cmd>lua require('lila.connection').restart_server()<cr>", { desc = "Restart Lila server" })
+	map("n", "<leader>lb", function()
+		M.eval_buffer()
+	end, { desc = "Lila: Eval buffer" })
 
-	map("n", "<leader>lb", "<cmd>LilaEvalBuffer<cr>", { desc = "Eval buffer" })
-	map("n", "<leader>ln", "<cmd>LilaEvalNode<cr>", { desc = "Eval treesitter node" })
-	map("n", "<leader>lo", "<cmd>LilaShowOutput<cr>", { desc = "Show output" })
-	map("n", "<leader>lc", "<cmd>LilaConnect<cr>", { desc = "Connect to Lila server" })
+	map("n", "<leader>ln", function()
+		M.eval_node()
+	end, { desc = "Lila: Eval node" })
+
+	-- Server management
+	map("n", "<leader>ls", function()
+		M.start_server()
+	end, { desc = "Lila: Start server" })
+
+	map("n", "<leader>lS", function()
+		M.stop_server()
+	end, { desc = "Lila: Stop server" })
+
+	map("n", "<leader>lr", function()
+		M.restart_server()
+	end, { desc = "Lila: Restart server" })
+
+	map("n", "<leader>lt", function()
+		M.toggle_server_terminal()
+	end, { desc = "Lila: Toggle server terminal" })
+
+	-- Client management
+	map("n", "<leader>lc", function()
+		M.connect()
+	end, { desc = "Lila: Connect" })
+
+	map("n", "<leader>ld", function()
+		M.disconnect()
+	end, { desc = "Lila: Disconnect" })
+
+	-- Output buffer
+	map("n", "<leader>lo", function()
+		M.toggle_output()
+	end, { desc = "Lila: Toggle output" })
+
+	map("n", "<leader>lx", function()
+		M.clear_output()
+	end, { desc = "Lila: Clear output" })
+
+	-- Status
+	map("n", "<leader>li", function()
+		M.show_status()
+	end, { desc = "Lila: Show status" })
 end
 
-return commands
+---Main setup function (called from init.lua)
+---@param session_instance Session The global session instance
+function M.setup(session_instance)
+	M.init(session_instance)
+	M.setup_commands()
+	M.setup_keymaps()
+end
+
+return M
