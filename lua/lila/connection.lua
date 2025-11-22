@@ -84,7 +84,6 @@ function Connection:_start_reading()
 				self.on_data(data)
 			end)
 		else
-			-- Connection closed by remote
 			self:disconnect()
 		end
 	end)
@@ -120,7 +119,6 @@ function Connection:connect(callback, timeout)
 	local timer = uv.new_timer()
 	local completed = false
 
-	-- Timeout handler
 	timer:start(timeout, 0, function()
 		if not completed then
 			completed = true
@@ -137,7 +135,6 @@ function Connection:connect(callback, timeout)
 		end
 	end)
 
-	-- Connection handler
 	handle:connect(self.host, self.port, function(err)
 		if completed then
 			return

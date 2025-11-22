@@ -73,7 +73,6 @@ function Server:_create_terminal_buffer(show)
 	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
 	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
 
-	-- Buffer-local keymaps
 	vim.api.nvim_buf_set_keymap(buf, "n", "q", ":lua require('lila.server').hide_terminal()<CR>", {
 		noremap = true,
 		silent = true,
@@ -95,13 +94,11 @@ function Server:show_terminal()
 		self:_create_terminal_buffer(false)
 	end
 
-	-- Check if already visible
 	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
 		vim.api.nvim_set_current_win(self.term_win)
 		return
 	end
 
-	-- Create new window
 	self.term_win = vim.api.nvim_open_win(self.term_buf, true, {
 		vertical = true,
 	})
@@ -177,7 +174,6 @@ function Server:start(callback)
 					self.on_exit(exit_code)
 				end
 
-				-- If we never got ready signal, call callback with failure
 				if not ready and callback then
 					callback(false, "Server exited before ready signal")
 				end
@@ -215,7 +211,6 @@ function Server:stop(callback)
 	self:_set_state(M.State.STOPPING)
 	vim.fn.jobstop(self.job_id)
 
-	-- Give it a moment to clean up, then force if needed
 	vim.defer_fn(function()
 		if self.job_id then
 			vim.fn.jobstop(self.job_id)
@@ -237,7 +232,6 @@ function Server:restart(callback)
 	end
 
 	self:stop(function()
-		-- Small delay before restarting
 		vim.defer_fn(function()
 			self:start(callback)
 		end, 500)

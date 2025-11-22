@@ -51,7 +51,6 @@ function Client:_get_output_buffer(show)
 	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
 	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
 
-	-- Buffer-local keymaps
 	vim.api.nvim_buf_set_keymap(buf, "n", "q", ":lua require('lila.client').hide_output()<CR>", {
 		noremap = true,
 		silent = true,
@@ -80,7 +79,6 @@ function Client:_append_output(text)
 		local lines = vim.split(text, "\n")
 		vim.api.nvim_buf_set_lines(buf, -1, -1, false, lines)
 
-		-- Auto-scroll if window is visible
 		if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
 			local line_count = vim.api.nvim_buf_line_count(buf)
 			vim.api.nvim_win_set_cursor(self.output_win, { line_count, 0 })
@@ -94,13 +92,11 @@ function Client:show_output()
 		self:_get_output_buffer(false)
 	end
 
-	-- Check if already visible
 	if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
 		vim.api.nvim_set_current_win(self.output_win)
 		return
 	end
 
-	-- Create new split window
 	vim.cmd("botright split")
 	self.output_win = vim.api.nvim_get_current_win()
 	vim.api.nvim_win_set_buf(self.output_win, self.output_buf)
@@ -138,10 +134,8 @@ function Client:_handle_data(data)
 		return
 	end
 
-	-- Try to parse as JSON
 	local ok, response = pcall(vim.json.decode, data)
 	if not ok then
-		-- Raw text response
 		self:_append_output("<<< " .. data)
 		if self.on_response then
 			self.on_response({ status = "raw", data = data })
@@ -149,7 +143,6 @@ function Client:_handle_data(data)
 		return
 	end
 
-	-- Structured response
 	if response.status == "success" then
 		local msg = response.message or "Success"
 		self:_append_output("<<< ✓ " .. msg)
@@ -164,7 +157,6 @@ function Client:_handle_data(data)
 			self.on_response(response)
 		end
 	else
-		-- Generic response
 		if response.result then
 			self:_append_output("<<< " .. vim.inspect(response.result))
 		end
@@ -225,12 +217,10 @@ function Client:connect(callback, timeout)
 		return
 	end
 
-	-- Clean up old connection if exists
 	if self.conn then
 		self.conn:disconnect()
 	end
 
-	-- Create new connection
 	self.conn = connection.new({
 		host = self.config.host or "127.0.0.1",
 		port = self.config.port or 9090,
@@ -270,7 +260,6 @@ function Client:send(code, opts)
 
 	if not self.conn or not self.conn:is_connected() then
 		if opts.ensure_connected then
-			-- Queue and try to connect
 			table.insert(self.message_queue, { code = code, opts = opts })
 			self:connect()
 		else

@@ -70,7 +70,6 @@ function M.eval_node()
 	end
 
 	if code and code ~= "" then
-		-- Optionally notify what was extracted
 		if context then
 			vim.notify("Lila: Evaluating " .. context, vim.log.levels.INFO)
 		end
@@ -216,7 +215,6 @@ end
 function M.setup_commands()
 	local cmd = vim.api.nvim_create_user_command
 
-	-- Code evaluation commands
 	cmd("LilaEvalLine", function()
 		M.eval_line()
 	end, { desc = "Evaluate current line" })
@@ -233,7 +231,6 @@ function M.setup_commands()
 		M.eval_node()
 	end, { desc = "Evaluate treesitter node at cursor" })
 
-	-- Server management commands
 	cmd("LilaStartServer", function()
 		M.start_server()
 	end, { desc = "Start Lila server" })
@@ -258,7 +255,6 @@ function M.setup_commands()
 		M.hide_server_terminal()
 	end, { desc = "Hide server terminal" })
 
-	-- Client management commands
 	cmd("LilaConnect", function()
 		M.connect()
 	end, { desc = "Connect to Lila server" })
@@ -267,7 +263,6 @@ function M.setup_commands()
 		M.disconnect()
 	end, { desc = "Disconnect from Lila server" })
 
-	-- Output buffer commands
 	cmd("LilaShowOutput", function()
 		M.show_output()
 	end, { desc = "Show Lila output buffer" })
@@ -284,7 +279,6 @@ function M.setup_commands()
 		M.clear_output()
 	end, { desc = "Clear Lila output buffer" })
 
-	-- Status command
 	cmd("LilaStatus", function()
 		M.show_status()
 	end, { desc = "Show Lila status" })
@@ -313,7 +307,6 @@ function M.setup_keymaps()
 		M.eval_node()
 	end, { desc = "Lila: Eval node" })
 
-	-- Server management
 	map("n", "<leader>ls", function()
 		M.start_server()
 	end, { desc = "Lila: Start server" })
@@ -330,7 +323,6 @@ function M.setup_keymaps()
 		M.toggle_server_terminal()
 	end, { desc = "Lila: Toggle server terminal" })
 
-	-- Client management
 	map("n", "<leader>lc", function()
 		M.connect()
 	end, { desc = "Lila: Connect" })
@@ -339,7 +331,6 @@ function M.setup_keymaps()
 		M.disconnect()
 	end, { desc = "Lila: Disconnect" })
 
-	-- Output buffer
 	map("n", "<leader>lo", function()
 		M.toggle_output()
 	end, { desc = "Lila: Toggle output" })
@@ -348,7 +339,6 @@ function M.setup_keymaps()
 		M.clear_output()
 	end, { desc = "Lila: Clear output" })
 
-	-- Status
 	map("n", "<leader>li", function()
 		M.show_status()
 	end, { desc = "Lila: Show status" })

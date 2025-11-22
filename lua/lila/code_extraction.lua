@@ -127,13 +127,11 @@ end
 ---@return string|nil code The extracted code
 ---@return string|nil error Error message if failed
 function M.get_treesitter_node()
-	-- Check if treesitter is available
 	local has_ts, _ = pcall(require, "nvim-treesitter")
 	if not has_ts then
 		return nil, "Treesitter not available"
 	end
 
-	-- Get node at cursor
 	local node_opts = {
 		bufnr = vim.api.nvim_get_current_buf(),
 		pos = vim.api.nvim_win_get_cursor(0),
@@ -146,12 +144,10 @@ function M.get_treesitter_node()
 		return nil, "No treesitter node found at cursor position"
 	end
 
-	-- Find the closest executable ancestor
 	local exec_node, node_type = find_executable_ancestor(node)
 
 	if not exec_node then
 		-- Fallback: if we can't find an executable node, just get the current node
-		-- This handles edge cases like being in whitespace or comments
 		local text = get_node_text(node)
 		if text and text ~= "" then
 			return text, nil
@@ -159,7 +155,6 @@ function M.get_treesitter_node()
 		return nil, "Could not find executable code block at cursor"
 	end
 
-	-- Extract the text from the executable node
 	local code = get_node_text(exec_node)
 
 	if not code or code == "" then
@@ -207,7 +202,6 @@ function M.get_treesitter_node_with_context()
 		return nil, nil, "No code extracted from node type: " .. (node_type or "unknown")
 	end
 
-	-- Format context message
 	local context = node_type:gsub("_", " ")
 
 	return code, context, nil

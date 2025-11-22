@@ -2,7 +2,6 @@ local session_mod = require("lila.session")
 
 local M = {}
 
--- Global session instance
 local session = nil
 
 local default_config = {
@@ -20,16 +19,12 @@ local default_config = {
 function M.setup(user_config)
 	local config = vim.tbl_deep_extend("force", default_config, user_config or {})
 
-	-- Create global session
 	session = session_mod.new(config)
 
-	-- Setup commands
 	require("lila.commands").setup(session)
 
-	-- Setup default keymaps if desired
 	require("lila.commands").setup_keymaps()
 
-	-- Cleanup on exit
 	vim.api.nvim_create_autocmd("VimLeavePre", {
 		callback = function()
 			if session then
