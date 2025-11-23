@@ -89,12 +89,10 @@ function Connection:_start_reading()
 	end)
 end
 
----Connect to server with timeout
+---Connect to server
 ---@param callback function|nil Called with (success: boolean, err: string|nil)
----@param timeout number|nil Timeout in milliseconds (default: 5000)
+---@param timeout number|nil Timeout in milliseconds (optional, only if needed)
 function Connection:connect(callback, timeout)
-	timeout = timeout or 5000
-
 	if self.state == M.State.CONNECTED then
 		if callback then
 			vim.schedule(function()
@@ -116,31 +114,39 @@ function Connection:connect(callback, timeout)
 	self:_set_state(M.State.CONNECTING)
 
 	local handle = uv.new_tcp()
-	local timer = uv.new_timer()
+	local timer = nil
 	local completed = false
 
-	timer:start(timeout, 0, function()
-		if not completed then
-			completed = true
-			timer:close()
-			if handle and not handle:is_closing() then
-				handle:close()
+	if timeout and timeout > 0 then
+		timer = uv.new_timer()
+		timer:start(timeout, 0, function()
+			if not completed then
+				completed = true
+				if timer and not timer:is_closing() then
+					timer:close()
+				end
+				if handle and not handle:is_closing() then
+					handle:close()
+				end
+				self:_handle_error("Connection timeout after " .. timeout .. "ms")
+				if callback then
+					vim.schedule(function()
+						callback(false, "Connection timeout after " .. timeout .. "ms")
+					end)
+				end
 			end
-			self:_handle_error("Connection timeout")
-			if callback then
-				vim.schedule(function()
-					callback(false, "Connection timeout")
-				end)
-			end
-		end
-	end)
+		end)
+	end
 
 	handle:connect(self.host, self.port, function(err)
 		if completed then
 			return
 		end
 		completed = true
-		timer:close()
+
+		if timer and not timer:is_closing() then
+			timer:close()
+		end
 
 		if err then
 			if handle and not handle:is_closing() then

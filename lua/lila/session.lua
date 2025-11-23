@@ -34,14 +34,12 @@ function M.new(config)
 		server_args = config.server_args or {},
 		on_ready = function()
 			if self.auto_connect then
-				vim.defer_fn(function()
-					self.client:connect(function(success, err)
-						for _, cb in ipairs(self.pending_connect_callbacks) do
-							cb(success, err)
-						end
-						self.pending_connect_callbacks = {}
-					end)
-				end, 100)
+				self.client:connect(function(success, err)
+					for _, cb in ipairs(self.pending_connect_callbacks) do
+						cb(success, err)
+					end
+					self.pending_connect_callbacks = {}
+				end)
 			else
 				for _, cb in ipairs(self.pending_connect_callbacks) do
 					cb(false, "auto_connect is disabled")
@@ -139,6 +137,7 @@ function Session:send(code, opts)
 		self:connect_client(function(success, err)
 			if not success then
 				notify("Lila: Failed to connect - " .. (err or "unknown error"), vim.log.levels.ERROR)
+				return
 			end
 		end)
 		return

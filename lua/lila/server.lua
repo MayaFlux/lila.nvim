@@ -143,7 +143,7 @@ function Server:start(callback)
 		term = true,
 		on_stdout = function(_, data, _)
 			for _, line in ipairs(data) do
-				if line:match("LILA_SERVER_READY") and not ready then
+				if line:match("Ready for Live") and not ready then
 					ready = true
 					vim.schedule(function()
 						self:_set_state(M.State.RUNNING)
