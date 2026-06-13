@@ -142,6 +142,21 @@ function M.connect()
 	session:connect_client()
 end
 
+---Connect to a host:port directly (for MayaFluxHost)
+function M.connect_host()
+	vim.ui.input({ prompt = "Host:port (e.g. 127.0.0.1:9090): " }, function(input)
+		if not input or input == "" then
+			return
+		end
+		local ih, ip = input:match("^([^:]+):(%d+)$")
+		if ih and ip then
+			session:connect_host(ih, tonumber(ip))
+		else
+			vim.notify("Lila: invalid format, expected host:port", vim.log.levels.ERROR)
+		end
+	end)
+end
+
 ---Disconnect from server
 function M.disconnect()
 	if not session then
@@ -259,6 +274,10 @@ function M.setup_commands()
 		M.connect()
 	end, { desc = "Connect to Lila server" })
 
+	cmd("LilaConnectHost", function()
+		M.connect_host()
+	end, { desc = "Connect directly to a MayaFluxHost at host:port" })
+
 	cmd("LilaDisconnect", function()
 		M.disconnect()
 	end, { desc = "Disconnect from Lila server" })
@@ -326,6 +345,10 @@ function M.setup_keymaps()
 	map("n", "<leader>lc", function()
 		M.connect()
 	end, { desc = "Lila: Connect" })
+
+	map("n", "<leader>lh", function()
+		M.connect_host()
+	end, { desc = "Lila: Connect to MayaFluxHost" })
 
 	map("n", "<leader>ld", function()
 		M.disconnect()

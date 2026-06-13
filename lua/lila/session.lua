@@ -118,6 +118,23 @@ function Session:connect_client(callback)
 	self.client:connect(callback)
 end
 
+---Connect directly to an already-running Lila instance (e.g. MayaFluxHost).
+---No server is started or managed. The client's host/port are overridden for
+---this call; subsequent reconnects will use the same address.
+---@param host string Host to connect to
+---@param port number Port to connect to
+---@param callback function|nil Called with (success: boolean, err: string|nil)
+function Session:connect_host(host, port, callback)
+	if self.client:is_connected() then
+		self.client:disconnect()
+	end
+
+	self.client.config.host = host
+	self.client.config.port = port
+
+	self.client:connect(callback)
+end
+
 ---Disconnect client
 function Session:disconnect_client()
 	self.client:disconnect()

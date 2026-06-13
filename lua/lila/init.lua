@@ -81,6 +81,14 @@ function M.connect(callback)
 	session:connect_client(callback)
 end
 
+function M.connect_host(host, port, callback)
+	if not session then
+		vim.notify("Lila: Plugin not initialized", vim.log.levels.ERROR)
+		return
+	end
+	session:connect_host(host, port, callback)
+end
+
 function M.disconnect()
 	if not session then
 		vim.notify("Lila: Plugin not initialized", vim.log.levels.ERROR)
