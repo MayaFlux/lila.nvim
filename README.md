@@ -2,32 +2,34 @@
 
 **Live C++ Coding for Neovim**
 
-lila.nvim is a Neovim plugin that enables real-time, interactive evaluation of C++ code directly within your editor. It connects to the Lila REPL server—a high-performance incremental Clang/LLVM JIT compiler—allowing you to execute any valid C++20 code with near-zero latency (~1ms, designed for real-time systems).
+lila.nvim is a Neovim plugin for real-time, interactive evaluation of C++ code directly in your editor. It connects to the Lila REPL server, an incremental Clang/LLVM JIT compiler, and executes any valid C++20 code with near-zero latency (~1ms, designed for real-time systems).
 
 ## What is Lila?
 
-**Lila** is MayaFlux's embedded live coding engine: an LLVM 21+ backed C++ JIT interpreter that compiles and executes arbitrary C++ code at runtime with sub-buffer latency. It's designed for exploratory development, algorithmic composition, DSP prototyping, and any workflow where rapid code iteration matters.
+Lila is MayaFlux's embedded live coding engine: an LLVM 21+ backed C++ JIT interpreter that compiles and executes arbitrary C++ code at runtime with sub-buffer latency. It is designed for exploratory development, algorithmic composition, DSP prototyping, and any workflow where rapid iteration matters.
 
-Lila is **bundled with MayaFlux** but is **language-agnostic**—it accepts any valid C++20 code, regardless of whether it uses MayaFlux libraries or not. Use it for standalone C++ experimentation, interactive algorithm development, or as a creative live coding environment.
+Lila ships with MayaFlux but accepts any valid C++20 code regardless of whether it uses MayaFlux libraries.
 
 ## What is MayaFlux?
 
-[MayaFlux](https://github.com/MayaFlux/MayaFlux) is a unified multimedia DSP architecture treating audio, video, and algorithmic composition as interchangeable computational material. Lila is its live coding interface, enabling real-time code modification within MayaFlux projects—or standalone for any C++ development.
+[MayaFlux](https://github.com/MayaFlux/MayaFlux) is a unified multimedia DSP architecture treating audio, video, and algorithmic composition as interchangeable computational material. Lila is its live coding interface, usable within MayaFlux projects or standalone for any C++ development.
 
 ## Features
 
-- **Evaluate Line**: Execute a single line of C++ code (`<leader>le`)
-- **Evaluate Selection**: Run highlighted code blocks (`<leader>le` in visual mode)
-- **Evaluate Buffer**: Execute your entire C++ file (`<leader>lb`)
-- **Evaluate Node**: Run semantic code blocks intelligently (treesitter-powered, `<leader>ln`)
-- **Auto-Connect**: Automatically start and connect to the Lila server on plugin load
-- **Live Output**: See compilation results, errors, and execution output in integrated buffer
-- **Real-Time Status**: Monitor connection state and server status at a glance
-- **Session Persistence**: State accumulates across evaluations within a session
+- **Evaluate Line** : execute a single line (`<leader>le`)
+- **Evaluate Selection** : run highlighted code (`<leader>le` in visual mode)
+- **Evaluate Buffer** : execute your entire file (`<leader>lb`)
+- **Evaluate Node** : run treesitter-powered semantic code blocks (`<leader>ln`)
+- **Eval Highlight** : sent code flashes briefly so you always know what was dispatched
+- **MayaFluxHost** : connect directly to a running host process (`<leader>lh`)
+- **Auto-Connect** : automatically start and connect to the Lila server on plugin load
+- **Live Output** : see compilation results, errors, and execution output in an integrated buffer
+- **Real-Time Status** : monitor connection state at a glance
+- **Session Persistence** : state accumulates across evaluations within a session
 
 ## Installation
 
-### Neovim Plugin
+### lila.nvim
 
 Using lazy.nvim:
 
@@ -41,200 +43,123 @@ Using lazy.nvim:
 }
 ```
 
-> **Note:** nvim-treesitter is required to install the C++ parser for semantic code evaluation (`evalNode`). If you're not using treesitter, lila.nvim will still work for `evalLine`, `evalSelection`, and `evalBuffer`.
+nvim-treesitter is required for `evalNode`. The other eval commands work without it.
 
-### Lila Server
+### MayaFlux and Lila
 
-The Lila JIT compiler must be available on your system. Use **Weave** for easiest setup:
+Lila ships as part of MayaFlux. The easiest way to install MayaFlux and get a project set up for live coding is [Weave](https://github.com/MayaFlux/Weave), the MayaFlux installer and project creator.
 
-#### Option 1: Use Weave (Recommended)
+**Install MayaFlux:** download and launch Weave from [Releases](https://github.com/MayaFlux/Weave/releases) and choose **Install MayaFlux**. Weave handles the full installation including dependencies and environment setup.
 
-Download and run [Weave](https://github.com/MayaFlux/Weave) for your platform:
-
-- **macOS**: `Weave-X.X.X.pkg`
-- **Windows**: `Weave-X.X.X.exe`
-- **Linux**: `Weave-X.X.X` (GUI) or use CLI tools
-
-Weave handles:
-
-- Downloading MayaFlux and Lila
-- Installing all dependencies
-- Configuring environment variables
-- Creating new projects
-
-#### Option 2: Manual Installation from Release Artifacts
-
-1. Download the latest MayaFlux release from [GitHub Releases](https://github.com/MayaFlux/MayaFlux/releases)
-2. Extract the tarball:
-   ```bash
-   tar -xzf mayaflux-X.X.X-Linux-x86_64.tar.gz
-   ```
-3. Organize files into installation directory:
-   ```bash
-   mkdir -p ~/.local/mayaflux
-   mv extracted/bin ~/.local/mayaflux/
-   mv extracted/lib ~/.local/mayaflux/
-   mv extracted/share ~/.local/mayaflux/
-   ```
-4. Add to `PATH`:
-   ```bash
-   export PATH="$HOME/.local/mayaflux/bin:$PATH"
-   ```
-
-#### Option 3: Build from Source
-
-For development or if you need to customize the build:
-
-```bash
-git clone https://github.com/MayaFlux/MayaFlux.git
-cd MayaFlux
-./scripts/setup_*.sh  # Platform-specific setup
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-cmake --build . --parallel
-sudo cmake --install build
-```
+**Create a project with live coding:** open Weave again, choose **Create Project**, and check **Enable Live Coding (Lila)** before creating. This configures your project's CMake to link `MayaFlux::MayaFluxHost`, enabling the Lila JIT in your process.
 
 ## Quick Start
-
-### Prerequisites
-
-1. **Install Lila Server** using Weave or from release artifacts (see Installation section above)
-
-2. **Verify Installation**
-   ```bash
-   lila_server --help
-   ```
 
 ### Basic Workflow
 
 **1. Open a C++ file**
 
 ```cpp
-// test.cpp
-int main() {
-    int x = 10;
-    int y = 20;
-    return 0;
-}
+int x = 10;
+int y = 20;
 ```
 
 **2. Send code to Lila**
 
-Evaluate line by line:
+Evaluate line by line with `<leader>le`, or select multiple lines and press `<leader>le` in visual mode.
 
-```cpp
-int x = 10;  -- <leader>le
-int y = 20;  -- <leader>le
-int sum = x + y;  -- <leader>le
-```
+**3. See results**
 
-Or select multiple lines and press `<leader>le` in visual mode.
-
-**3. See results in output buffer**
-
-The "Lila Output" buffer shows:
-
-- ✓ Successful evaluations
-- ✗ Compilation errors with diagnostics
-- Printed output (via `std::cout`, etc.)
+The "Lila Output" buffer shows successful evaluations, Clang diagnostics on error, and any printed output.
 
 ### State Persistence
 
-State persists across evaluations:
+State persists across evaluations within a session:
 
 ```cpp
-int counter = 0;  -- Evaluate this
+int counter = 0;  -- evaluate once
 ```
-
-Later:
 
 ```cpp
-counter++;  -- counter still exists
-std::cout << counter << std::endl;  -- Prints: 1
+counter++;
+std::cout << counter << std::endl;  -- prints: 1
 ```
 
-## Configuration
+## Connecting to MayaFluxHost
 
-Add to your Neovim config (init.lua):
+Projects created with live coding enabled link `MayaFlux::MayaFluxHost`, which embeds the Lila JIT directly in your running process. You can connect lila.nvim to that process instead of a separate `lila_server` binary.
 
-```lua
-require('lila').setup({
-  host = "127.0.0.1",        -- Server hostname
-  port = 9090,               -- Server port
-  server_path = "lila_server", -- Path to server binary (use full path if not in PATH)
-  auto_start_server = true,  -- Auto-start server on plugin load
-  auto_connect = true,       -- Auto-connect after server starts
-})
+Press `<leader>lh` or run `:LilaConnectHost` and enter `host:port`. This lets you evaluate code against your live audio/visual state:
+
+```cpp
+#include "MayaFlux/MayaFlux.hpp"
+
+auto sine = vega.Sine(200) | Audio[{0, 1}];
+sine->set_frequency(300); // change pitch while the process is running
 ```
 
 ## Commands
 
-| Command             | Binding               | Description              |
-| ------------------- | --------------------- | ------------------------ |
-| `LilaEvalLine`      | `<leader>le`          | Evaluate current line    |
-| `LilaEvalSelection` | `<leader>le` (visual) | Evaluate selection       |
-| `LilaEvalBuffer`    | `<leader>lb`          | Evaluate entire buffer   |
-| `LilaStartServer`   | `<leader>ls`          | Start Lila server        |
-| `LilaStopServer`    | `<leader>lS`          | Stop server              |
-| `LilaRestartServer` | `<leader>\r`          | Restart server           |
-| `LilaConnect`       | `<leader>lc`          | Manually connect         |
-| `LilaDisconnect`    | `<leader>ld`          | Disconnect from server   |
-| `LilaToggleOutput`  | `<leader>lo`          | Toggle output visibility |
-| `LilaClearOutput`   | `<leader>lx`          | Clear output buffer      |
-| `LilaStatus`        | `<leader>li`          | Show connection status   |
+| Command             | Binding               | Description                                     |
+| ------------------- | --------------------- | ----------------------------------------------- |
+| `LilaEvalLine`      | `<leader>le`          | Evaluate current line                           |
+| `LilaEvalSelection` | `<leader>le` (visual) | Evaluate selection                              |
+| `LilaEvalBuffer`    | `<leader>lb`          | Evaluate entire buffer                          |
+| `LilaEvalNode`      | `<leader>ln`          | Evaluate semantic code block                    |
+| `LilaConnectHost`   | `<leader>lh`          | Connect directly to a MayaFluxHost at host:port |
+| `LilaStartServer`   | `<leader>ls`          | Start Lila server                               |
+| `LilaStopServer`    | `<leader>lS`          | Stop server                                     |
+| `LilaRestartServer` | `<leader>lr`          | Restart server                                  |
+| `LilaConnect`       | `<leader>lc`          | Manually connect                                |
+| `LilaDisconnect`    | `<leader>ld`          | Disconnect from server                          |
+| `LilaToggleOutput`  | `<leader>lo`          | Toggle output visibility                        |
+| `LilaClearOutput`   | `<leader>lx`          | Clear output buffer                             |
+| `LilaStatus`        | `<leader>li`          | Show connection status                          |
+
+## Configuration
+
+```lua
+require('lila').setup({
+  host = "127.0.0.1",
+  port = 9090,
+  server_path = "lila_server",
+  auto_start_server = true,
+  auto_connect = true,
+})
+```
+
+If `lila_server` is not in your PATH, set `server_path` to the full path.
 
 ## Troubleshooting
 
 ### Server fails to start
 
-1. Verify `lila_server` is installed:
+Verify `lila_server` is in your PATH:
 
-   ```bash
-   which lila_server
-   ```
+```bash
+which lila_server
+```
 
-2. If not found, update `server_path` in config:
+If not, set `server_path` in your config or run the server manually to check for errors:
 
-   ```lua
-   require('lila').setup({
-     server_path = "/path/to/lila_server"
-   })
-   ```
-
-3. Run manually to check for errors:
-   ```bash
-   lila_server -v -l DEBUG
-   ```
+```bash
+lila_server -v -l DEBUG
+```
 
 ### Connection times out
 
-1. Check server status: `:LilaStatus`
-2. Verify localhost is available: `lila.host` should be `127.0.0.1`
-3. Try different port if 9090 is in use
-4. Restart: `:LilaRestartServer`
+1. Run `:LilaStatus`
+2. Verify `host` is `127.0.0.1`
+3. Try a different port if 9090 is in use
+4. Run `:LilaRestartServer`
 
-### Code doesn't evaluate
+### Code does not evaluate
 
-1. Check the "Lila Output" buffer for errors
-2. Verify C++20 syntax is correct
+1. Check the Lila Output buffer for errors
+2. Verify C++20 syntax (Clang reports diagnostics directly)
 3. Ensure required headers are available
-4. Try a simple test: `int x = 42;`
-5. Restart server if needed
-
-## Philosophy
-
-lila.nvim embodies the principle of **live coding as creative exploration**. Rather than the traditional edit-compile-run cycle, you think in code and execute in real-time, with full language semantics and access to all libraries you've linked to Lila.
-
-This is fundamentally different from traditional C++ development—closer to interactive development in Lisp, SuperCollider, or Pure Data, but with C++'s power and performance guarantees.
-
-## Use Cases
-
-- **Algorithm Exploration**: Test DSP algorithms, mathematical functions, and transformations interactively
-- **Audio/Visual Development**: Use with MayaFlux for live audio synthesis and visual processing
-- **Interactive Learning**: Understand C++ semantics through immediate feedback
-- **Prototyping**: Rapidly iterate on complex systems before committing to production code
-- **Creative Coding**: Build algorithmic art, generative systems, and real-time audiovisual installations
+4. Try a minimal test: `int x = 42;`
+5. Restart the server and reconnect
 
 ## Contributing
 
@@ -242,10 +167,8 @@ Issues, feature requests, and contributions welcome on [GitHub](https://github.c
 
 ## License
 
-GNU General Public License v3.0 (GPLv3)
-
-See [LICENSE](LICENSE) for full terms.
+GNU General Public License v3.0. See [LICENSE](LICENSE) for full terms.
 
 ---
 
-**lila.nvim**: Live C++ in Neovim. Think in code. Execute in real-time. Iterate without friction.
+**lila.nvim**: Live C++ in Neovim. Think in code. Execute in real-time.
