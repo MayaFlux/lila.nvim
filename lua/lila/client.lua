@@ -256,7 +256,7 @@ end
 ---@param opts table|nil Options {log_input: boolean, ensure_connected: boolean}
 function Client:send(code, opts)
 	opts = opts or {}
-	opts.log_input = opts.log_input ~= false -- Default true
+	opts.log_input = opts.log_input ~= false
 
 	if not self.conn or not self.conn:is_connected() then
 		if opts.ensure_connected then

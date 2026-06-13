@@ -1,5 +1,17 @@
 local extraction = require("lila.code_extraction")
 
+---Flash highlight on a range of lines
+---@param buf number Buffer handle
+---@param start_line number 0-indexed start line
+---@param end_line number 0-indexed end line (inclusive)
+local function flash_range(buf, start_line, end_line)
+	local ns = vim.api.nvim_create_namespace("lila_eval_flash")
+	vim.hl.range(buf, ns, "IncSearch", { start_line, 0 }, { end_line, -1 })
+	vim.defer_fn(function()
+		vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+	end, 500)
+end
+
 local M = {}
 
 local session = nil
@@ -17,6 +29,11 @@ function M.eval_line()
 		return
 	end
 
+	local buf = vim.api.nvim_get_current_buf()
+	local line_nr = vim.api.nvim_win_get_cursor(0)[1] - 1
+	local code = vim.api.nvim_get_current_line()
+	flash_range(buf, line_nr, line_nr)
+
 	local code = extraction.get_current_line()
 	if code and code ~= "" then
 		session:send(code, { log_input = true })
@@ -32,6 +49,11 @@ function M.eval_selection()
 		return
 	end
 
+	local buf = vim.api.nvim_get_current_buf()
+	local start_line = vim.fn.line("'<") - 1
+	local end_line = vim.fn.line("'>") - 1
+	flash_range(buf, start_line, end_line)
+
 	local code = extraction.get_visual_selection()
 	if code and code ~= "" then
 		session:send(code, { log_input = true })
@@ -46,6 +68,10 @@ function M.eval_buffer()
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
+
+	local buf = vim.api.nvim_get_current_buf()
+	local last = vim.api.nvim_buf_line_count(buf) - 1
+	flash_range(buf, 0, last)
 
 	local code = extraction.get_buffer_content()
 	if code and code ~= "" then
@@ -143,14 +169,23 @@ function M.connect()
 end
 
 ---Connect to a host:port directly (for MayaFluxHost)
-function M.connect_host()
-	vim.ui.input({ prompt = "Host:port (e.g. 127.0.0.1:9090): " }, function(input)
+function M.connect_host(host, port)
+	vim.ui.input({ prompt = "Host:port (e.g. 127.0.0.1:9090): ", default = "127.0.0.1:9090" }, function(input)
 		if not input or input == "" then
 			return
 		end
 		local ih, ip = input:match("^([^:]+):(%d+)$")
 		if ih and ip then
-			session:connect_host(ih, tonumber(ip))
+			session:connect_host(ih, tonumber(ip), function(success, err)
+				if success then
+					vim.notify("Lila: Connected to " .. ih .. ":" .. ip, vim.log.levels.INFO)
+				else
+					vim.notify(
+						"Lila: Failed to connect to " .. ih .. ":" .. ip .. " - " .. (err or "unknown error"),
+						vim.log.levels.ERROR
+					)
+				end
+			end)
 		else
 			vim.notify("Lila: invalid format, expected host:port", vim.log.levels.ERROR)
 		end
