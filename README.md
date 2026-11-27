@@ -91,11 +91,11 @@ std::cout << counter << std::endl;  // printed by the host process
 
 Projects created with live coding enabled link `MayaFlux::MayaFluxHost`, which embeds the Lila JIT directly in your running process. You can connect lila.nvim to that process instead of a separate `lila_server` binary.
 
-The default `address = "auto"` connects to `mayaflux-lila.sock` in the runtime directory on Linux/macOS. On Windows it selects `\\.\pipe\mayaflux-lila`; this needs the corresponding named-pipe listener in MayaFluxHost. Until the Host adds that listener, Windows users can explicitly select `unix:auto` to reach its current AF_UNIX socket in `%TEMP%` or `%TMP%`. This native AF_UNIX path uses Winsock and Neovim's libuv socket poller; it does not launch PowerShell. Windows integration still needs a real Windows test.
+The default `address = "auto"` connects to MayaFluxHost's `mayaflux-lila.sock` on every OS. It uses the first existing runtime directory: `$XDG_RUNTIME_DIR` then `/run/user/<effective uid>` on Linux, `$TMPDIR` on macOS, and `%TEMP%` then `%TMP%` on Windows. Windows uses native WinSock AF_UNIX sockets and Neovim's libuv socket poller. No additional address configuration is needed for the Host's default Windows session.
 
-The separate `lila_server` executable serves TCP only. Unix sockets and Windows named pipes belong to MayaFluxHost.
+The separate `lila_server` executable serves TCP only. MayaFluxHost currently supports Unix sockets and explicitly selected TCP addresses; it does not serve Windows named pipes.
 
-Press `<leader>lh` or run `:LilaConnectHost` to enter an address. Use `unix:auto` for the current Windows Host's default AF_UNIX socket, `unix:<absolute-path>` for a specific socket on any OS, `pipe:name` for a Windows named pipe, or `tcp:host:port` when you explicitly want TCP. `:LilaConnect [address]` uses the configured address when no argument is given.
+Press `<leader>lh` or run `:LilaConnectHost` to enter an address. Use `auto` or `unix:auto` for the Host's default socket, `unix:<absolute-path>` for a specific socket on any OS, or `tcp:host:port` when you explicitly want TCP. The plugin also accepts `pipe:name` for an explicitly selected Windows named-pipe endpoint. `:LilaConnect [address]` uses the configured address when no argument is given.
 
 This lets you evaluate code against your live audio/visual state:
 

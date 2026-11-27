@@ -40,7 +40,29 @@ local mac = assert(address.resolve("auto", options("Darwin")))
 eq(mac, { kind = "unix", path = "/tmp/lila/mayaflux-lila.sock", display = "unix:/tmp/lila/mayaflux-lila.sock" })
 
 local windows = assert(address.resolve("auto", options("Windows_NT")))
-eq(windows, { kind = "pipe", path = "\\\\.\\pipe\\mayaflux-lila", display = "pipe:\\\\.\\pipe\\mayaflux-lila" })
+eq(
+	windows,
+	{ kind = "unix", path = "C:\\Temp\\mayaflux-lila.sock", display = "unix:C:\\Temp\\mayaflux-lila.sock" }
+)
+
+local windows_fallback = options("Windows_NT")
+windows_fallback.getenv = function(name)
+	return ({ TEMP = "C:\\Missing", TMP = "D:\\Runtime", XDG_RUNTIME_DIR = "E:\\Ignored" })[name]
+end
+windows_fallback.is_dir = function(path)
+	return path == "D:\\Runtime" or path == "E:\\Ignored"
+end
+eq(
+	assert(address.resolve("auto", windows_fallback)),
+	{ kind = "unix", path = "D:\\Runtime\\mayaflux-lila.sock", display = "unix:D:\\Runtime\\mayaflux-lila.sock" }
+)
+
+windows_fallback.is_dir = function()
+	return false
+end
+local missing_runtime, runtime_error = address.resolve("auto", windows_fallback)
+assert(missing_runtime == nil, "missing Windows runtime directory must not select another transport")
+assert(runtime_error == "No Lila runtime directory exists")
 
 eq(
 	assert(address.resolve("pipe:custom", options("Windows_NT"))),

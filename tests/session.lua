@@ -1,5 +1,12 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local session_mod = require("lila.session")
+local host_address
+
+if vim.uv.os_uname().sysname == "Windows_NT" then
+	host_address = "unix:C:\\Temp\\mayaflux-host.sock"
+else
+	host_address = "unix:/tmp/mayaflux-host.sock"
+end
 
 local local_session = session_mod.new({ address = "auto", server = { enabled = true } })
 local result, reason
@@ -69,7 +76,7 @@ managed.server.stop = function(_, callback)
 	end
 end
 
-managed.client.config.address = "unix:/tmp/mayaflux-host.sock"
+managed.client.config.address = host_address
 managed.client.is_connected = function()
 	return true
 end
@@ -99,7 +106,7 @@ end)
 assert(host_reconnected, "Host reconnect should not try to start TCP standalone server")
 
 local status = managed:get_status()
-assert(status.resolved_address == "unix:/tmp/mayaflux-host.sock", "status hid the selected Host path")
+assert(status.resolved_address == host_address, "status hid the selected Host path")
 
 local untouched = session_mod.new({
 	address = "tcp:127.0.0.1:9090",
@@ -115,7 +122,7 @@ local switched = session_mod.new({
 	server = { enabled = true },
 })
 assert(switched:_server_allowed())
-switched.client.config.address = "unix:/tmp/mayaflux-host.sock"
+switched.client.config.address = host_address
 switched.client.connect = function()
 	error("standalone ready signal attempted to reconnect selected Host")
 end

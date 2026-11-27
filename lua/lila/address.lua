@@ -78,7 +78,7 @@ local function unix_default(os, opts)
 	return nil, "No Lila runtime directory exists"
 end
 
----Resolve an explicit address or the OS-specific local default.
+---Resolve an explicit address or MayaFluxHost's default Unix socket on every OS.
 ---@param input string|nil
 ---@param opts table|nil Test overrides for OS, environment, directory checks, and effective UID
 ---@return LilaAddress|nil resolved
@@ -88,11 +88,6 @@ function M.resolve(input, opts)
 	local os = opts.os or uv.os_uname().sysname
 	input = input or "auto"
 	if input == "auto" then
-		if os == "Windows_NT" then
-			local path = pipe_prefix .. "mayaflux-lila"
-			return { kind = "pipe", path = path, display = "pipe:" .. path }
-		end
-
 		local path, err = unix_default(os, opts)
 		if not path then
 			return nil, err
