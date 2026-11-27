@@ -2,13 +2,13 @@
 
 **Live C++ Coding for Neovim**
 
-lila.nvim is a Neovim plugin for real-time, interactive evaluation of C++ code directly in your editor. It connects to the Lila REPL server, an incremental Clang/LLVM JIT compiler, and executes any valid C++20 code with near-zero latency (~1ms, designed for real-time systems).
+lila.nvim is a Neovim plugin for interactive evaluation of C++ code directly in your editor. It connects to MayaFlux's Lila interpreter through a local socket by default.
 
 ## What is Lila?
 
 Lila is MayaFlux's embedded live coding engine: an LLVM 21+ backed C++ JIT interpreter that compiles and executes arbitrary C++ code at runtime with sub-buffer latency. It is designed for exploratory development, algorithmic composition, DSP prototyping, and any workflow where rapid iteration matters.
 
-Lila ships with MayaFlux but accepts any valid C++20 code regardless of whether it uses MayaFlux libraries.
+Lila ships with MayaFlux and uses C++23 for evaluated code.
 
 ## What is MayaFlux?
 
@@ -22,8 +22,8 @@ Lila ships with MayaFlux but accepts any valid C++20 code regardless of whether 
 - **Evaluate Node** : run treesitter-powered semantic code blocks (`<leader>ln`)
 - **Eval Highlight** : sent code flashes briefly so you always know what was dispatched
 - **MayaFluxHost** : connect directly to a running host process (`<leader>lh`)
-- **Auto-Connect** : automatically start and connect to the Lila server on plugin load
-- **Live Output** : see compilation results, errors, and execution output in an integrated buffer
+- **Auto-Connect** : connect to the local MayaFluxHost session on plugin load
+- **Lila Output** : see evaluation acknowledgements, returned values, and errors in an integrated buffer
 - **Real-Time Status** : monitor connection state at a glance
 - **Session Persistence** : state accumulates across evaluations within a session
 
@@ -70,26 +70,34 @@ Evaluate line by line with `<leader>le`, or select multiple lines and press `<le
 
 **3. See results**
 
-The "Lila Output" buffer shows successful evaluations, Clang diagnostics on error, and any printed output.
+The "Lila Output" buffer shows successful evaluations and errors. Output printed by evaluated C++ code stays in the MayaFluxHost process; Lila does not send its stdout to the plugin.
+
+The current MayaFlux listener treats a multiline request as one block when its read ends with a newline. Large blocks can split at its 16 KiB read boundary, and blocks over 1 MiB are dropped. Evaluate smaller selections until the upstream listener framing is revised.
 
 ### State Persistence
 
 State persists across evaluations within a session:
 
 ```cpp
-int counter = 0;  -- evaluate once
+int counter = 0;  // evaluate once
 ```
 
 ```cpp
 counter++;
-std::cout << counter << std::endl;  -- prints: 1
+std::cout << counter << std::endl;  // printed by the host process
 ```
 
 ## Connecting to MayaFluxHost
 
 Projects created with live coding enabled link `MayaFlux::MayaFluxHost`, which embeds the Lila JIT directly in your running process. You can connect lila.nvim to that process instead of a separate `lila_server` binary.
 
-Press `<leader>lh` or run `:LilaConnectHost` and enter `host:port`. This lets you evaluate code against your live audio/visual state:
+The default `address = "auto"` connects to `mayaflux-lila.sock` in the runtime directory on Linux/macOS. On Windows it selects `\\.\pipe\mayaflux-lila`; this needs the corresponding named-pipe listener in MayaFluxHost. Until the Host adds that listener, Windows users can explicitly select `unix:auto` to reach its current AF_UNIX socket in `%TEMP%` or `%TMP%`. This native AF_UNIX path uses Winsock and Neovim's libuv socket poller; it does not launch PowerShell. Windows integration still needs a real Windows test.
+
+The separate `lila_server` executable serves TCP only. Unix sockets and Windows named pipes belong to MayaFluxHost.
+
+Press `<leader>lh` or run `:LilaConnectHost` to enter an address. Use `unix:auto` for the current Windows Host's default AF_UNIX socket, `unix:<absolute-path>` for a specific socket on any OS, `pipe:name` for a Windows named pipe, or `tcp:host:port` when you explicitly want TCP. `:LilaConnect [address]` uses the configured address when no argument is given.
+
+This lets you evaluate code against your live audio/visual state:
 
 ```cpp
 #include "MayaFlux/MayaFlux.hpp"
@@ -106,11 +114,11 @@ sine->set_frequency(300); // change pitch while the process is running
 | `LilaEvalSelection` | `<leader>le` (visual) | Evaluate selection                              |
 | `LilaEvalBuffer`    | `<leader>lb`          | Evaluate entire buffer                          |
 | `LilaEvalNode`      | `<leader>ln`          | Evaluate semantic code block                    |
-| `LilaConnectHost`   | `<leader>lh`          | Connect directly to a MayaFluxHost at host:port |
+| `LilaConnectHost`   | `<leader>lh`          | Prompt for a MayaFluxHost Lila address          |
 | `LilaStartServer`   | `<leader>ls`          | Start Lila server                               |
 | `LilaStopServer`    | `<leader>lS`          | Stop server                                     |
 | `LilaRestartServer` | `<leader>lr`          | Restart server                                  |
-| `LilaConnect`       | `<leader>lc`          | Manually connect                                |
+| `LilaConnect [address]` | `<leader>lc`       | Connect to configured or explicit address      |
 | `LilaDisconnect`    | `<leader>ld`          | Disconnect from server                          |
 | `LilaToggleOutput`  | `<leader>lo`          | Toggle output visibility                        |
 | `LilaClearOutput`   | `<leader>lx`          | Clear output buffer                             |
@@ -120,19 +128,30 @@ sine->set_frequency(300); // change pitch while the process is running
 
 ```lua
 require('lila').setup({
-  host = "127.0.0.1",
-  port = 9090,
-  server_path = "lila_server",
-  auto_start_server = true,
+  address = "auto",
   auto_connect = true,
+  server = {
+    enabled = false,
+    path = "lila_server",
+    args = {},
+  },
 })
 ```
 
-If `lila_server` is not in your PATH, set `server_path` to the full path.
+Neovim 0.12 or newer is required. TCP is never an automatic fallback. To use the optional standalone `lila_server`, explicitly set a TCP address and enable the process:
+
+```lua
+require('lila').setup({
+  address = 'tcp:127.0.0.1:9090',
+  server = { enabled = true, path = 'lila_server', args = { '-l', 'INFO' } },
+})
+```
+
+If `lila_server` is not in your PATH, set `server.path` to its full path. The managed server listens on `127.0.0.1`; the plugin supplies `-p` from the selected TCP address and rejects a conflicting port in `server.args`.
 
 ## Troubleshooting
 
-### Server fails to start
+### Standalone server fails to start
 
 Verify `lila_server` is in your PATH:
 
@@ -140,7 +159,7 @@ Verify `lila_server` is in your PATH:
 which lila_server
 ```
 
-If not, set `server_path` in your config or run the server manually to check for errors:
+If not, set `server.path` in your config or run the server manually to check for errors:
 
 ```bash
 lila_server -v -l DEBUG
@@ -149,14 +168,14 @@ lila_server -v -l DEBUG
 ### Connection times out
 
 1. Run `:LilaStatus`
-2. Verify `host` is `127.0.0.1`
-3. Try a different port if 9090 is in use
-4. Run `:LilaRestartServer`
+2. Check the resolved address shown there
+3. Confirm MayaFluxHost is listening on that local address, or select TCP explicitly
+4. For a managed standalone server, run `:LilaRestartServer`
 
 ### Code does not evaluate
 
 1. Check the Lila Output buffer for errors
-2. Verify C++20 syntax (Clang reports diagnostics directly)
+2. Verify C++23 syntax (Clang reports diagnostics directly)
 3. Ensure required headers are available
 4. Try a minimal test: `int x = 42;`
 5. Restart the server and reconnect

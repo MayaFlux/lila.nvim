@@ -1,4 +1,9 @@
+---Frame Lila replies and match them to requests in send order.
+---@module 'lila.client'
+
 local connection = require("lila.connection")
+local address = require("lila.address")
+local output_mod = require("lila.output")
 local notify = vim.notify
 
 local M = {}
@@ -6,16 +11,20 @@ local M = {}
 ---@class Client
 ---@field conn Connection|nil Connection instance
 ---@field session_id string Session identifier
----@field output_buf number|nil Output buffer handle
----@field output_win number|nil Output window handle
+---@field output LilaOutput Output buffer and window owner
 ---@field config table Client configuration
 ---@field message_queue table[] Queue for messages sent before connection
+---@field pending table[] Requests awaiting one line each
+---@field receive_buffer string Incomplete incoming reply line
+---@field connect_waiters function[] Callbacks awaiting one connection attempt
+---@field last_ping_ms number|nil Most recent ping round-trip time
+---@field resolved_address LilaAddress|nil Most recently resolved endpoint
 ---@field on_response function|nil Callback for responses
 local Client = {}
 Client.__index = Client
 
 ---Create new client instance
----@param config table Configuration {host, port, session_id, on_response}
+---@param config table Configuration with address and optional response callback
 ---@return Client
 function M.new(config)
 	config = config or {}
@@ -23,147 +32,124 @@ function M.new(config)
 	local self = setmetatable({
 		conn = nil,
 		session_id = config.session_id or tostring(vim.uv.now()),
-		output_buf = nil,
-		output_win = nil,
+		output = output_mod.new(),
 		config = config,
 		message_queue = {},
+		pending = {},
+		receive_buffer = "",
+		connect_waiters = {},
+		last_ping_ms = nil,
 		on_response = config.on_response,
 	}, Client)
 
 	return self
 end
 
----Create or get output buffer
----@param show boolean Whether to show the buffer
----@return number buffer Buffer handle
-function Client:_get_output_buffer(show)
-	if self.output_buf and vim.api.nvim_buf_is_valid(self.output_buf) then
-		if show then
-			self:show_output()
-		end
-		return self.output_buf
-	end
-
-	local buf = vim.api.nvim_create_buf(true, true)
-	vim.api.nvim_buf_set_name(buf, "lila-output")
-	vim.api.nvim_set_option_value("filetype", "lila-output", { buf = buf })
-	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
-	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
-	vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
-
-	vim.api.nvim_buf_set_keymap(buf, "n", "q", ":lua require('lila.client').hide_output()<CR>", {
-		noremap = true,
-		silent = true,
-		desc = "Hide output buffer",
-	})
-
-	self.output_buf = buf
-
-	if show then
-		self:show_output()
-	end
-
-	return buf
-end
-
----Append text to output buffer
----@param text string Text to append
+---Append a protocol result to the output owner.
+---@param text string
 function Client:_append_output(text)
-	vim.schedule(function()
-		local buf = self:_get_output_buffer(false)
-
-		if not vim.api.nvim_buf_is_valid(buf) then
-			return
-		end
-
-		local lines = vim.split(text, "\n")
-		vim.api.nvim_buf_set_lines(buf, -1, -1, false, lines)
-
-		if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
-			local line_count = vim.api.nvim_buf_line_count(buf)
-			vim.api.nvim_win_set_cursor(self.output_win, { line_count, 0 })
-		end
-	end)
+	self.output:append(text)
 end
 
----Show output buffer in window
+---Show the output buffer.
 function Client:show_output()
-	if not self.output_buf or not vim.api.nvim_buf_is_valid(self.output_buf) then
-		self:_get_output_buffer(false)
-	end
-
-	if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
-		vim.api.nvim_set_current_win(self.output_win)
-		return
-	end
-
-	vim.cmd("botright split")
-	self.output_win = vim.api.nvim_get_current_win()
-	vim.api.nvim_win_set_buf(self.output_win, self.output_buf)
-	vim.api.nvim_win_set_height(self.output_win, 15)
+	self.output:show()
 end
 
----Hide output window
+---Hide the output window.
 function Client:hide_output()
-	if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
-		vim.api.nvim_win_close(self.output_win, false)
-		self.output_win = nil
-	end
+	self.output:hide()
 end
 
----Toggle output window visibility
+---Toggle output visibility.
 function Client:toggle_output()
-	if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
-		self:hide_output()
-	else
-		self:show_output()
-	end
+	self.output:toggle()
 end
 
----Clear output buffer
+---Clear the output buffer.
 function Client:clear_output()
-	if self.output_buf and vim.api.nvim_buf_is_valid(self.output_buf) then
-		vim.api.nvim_buf_set_lines(self.output_buf, 0, -1, false, {})
-	end
+	self.output:clear()
 end
 
 ---Handle incoming data from server
 ---@param data string Raw data
 function Client:_handle_data(data)
-	if not data or data == "" then
-		return
+	self.receive_buffer = self.receive_buffer .. data
+
+	while true do
+		local newline = self.receive_buffer:find("\n", 1, true)
+		if not newline then
+			break
+		end
+
+		local line = self.receive_buffer:sub(1, newline - 1):gsub("\r$", "")
+		self.receive_buffer = self.receive_buffer:sub(newline + 1)
+
+		local item = table.remove(self.pending, 1)
+		local response
+
+		if line == "" then
+			response = { status = "success", message = "" }
+		else
+			local ok, decoded = pcall(vim.json.decode, line)
+			if ok and type(decoded) == "table" and decoded.status then
+				response = decoded
+			else
+				response = { status = "raw", data = line }
+			end
+		end
+
+		if response.status == "error" then
+			local message = response.message or "Unknown error"
+			self:_append_output("<<< ✗ ERROR: " .. message)
+			notify("Lila: " .. message, vim.log.levels.ERROR)
+		elseif response.status == "raw" then
+			self:_append_output("<<< " .. response.data)
+		elseif item and item.kind ~= "session" and item.kind ~= "ping" then
+			self:_append_output("<<< ✓ " .. (response.message or ""))
+		end
+
+		if item and item.kind == "ping" and response.status == "success" then
+			self.last_ping_ms = (vim.uv.hrtime() - item.started) / 1000000
+		end
+
+		if item and item.callback then
+			item.callback(response)
+		end
+		if self.on_response then
+			self.on_response(response)
+		end
+	end
+end
+
+---Fail all in-flight and queued requests exactly once.
+---@param err string
+function Client:_fail_pending(err)
+	self.receive_buffer = ""
+	local response = { status = "error", message = err }
+	local pending = self.pending
+	local queued = self.message_queue
+
+	self.pending = {}
+	self.message_queue = {}
+
+	for _, item in ipairs(pending) do
+		if item.callback then
+			item.callback(response)
+		end
 	end
 
-	local ok, response = pcall(vim.json.decode, data)
-	if not ok then
-		self:_append_output("<<< " .. data)
-		if self.on_response then
-			self.on_response({ status = "raw", data = data })
+	for _, item in ipairs(queued) do
+		if item.opts and item.opts.callback then
+			item.opts.callback(response)
 		end
-		return
 	end
+end
 
-	if response.status == "success" then
-		local msg = response.message or "Success"
-		self:_append_output("<<< ✓ " .. msg)
-		if self.on_response then
-			self.on_response(response)
-		end
-	elseif response.status == "error" then
-		local error_msg = response.message or "Unknown error"
-		self:_append_output("<<< ✗ ERROR: " .. error_msg)
-		notify("Lila: " .. error_msg, vim.log.levels.ERROR)
-		if self.on_response then
-			self.on_response(response)
-		end
-	else
-		if response.result then
-			self:_append_output("<<< " .. vim.inspect(response.result))
-		end
-		if self.on_response then
-			self.on_response(response)
-		end
-	end
+---Return the number of replies still expected or queued for connection.
+---@return number
+function Client:get_pending_count()
+	return #self.pending + #self.message_queue
 end
 
 ---Send session setup message
@@ -172,8 +158,7 @@ function Client:_setup_session()
 		return
 	end
 
-	local msg = string.format("@session %s\n", self.session_id)
-	self.conn:write(msg)
+	self:_send_immediate("@session " .. self.session_id, { kind = "session", log_input = false })
 end
 
 ---Flush queued messages
@@ -182,11 +167,11 @@ function Client:_flush_queue()
 		return
 	end
 
-	for _, item in ipairs(self.message_queue) do
+	local queue = self.message_queue
+	self.message_queue = {}
+	for _, item in ipairs(queue) do
 		self:_send_immediate(item.code, item.opts)
 	end
-
-	self.message_queue = {}
 end
 
 ---Send code immediately (assumes connected)
@@ -199,9 +184,15 @@ function Client:_send_immediate(code, opts)
 		self:_append_output(">>> " .. code)
 	end
 
+	table.insert(self.pending, {
+		kind = opts.kind or "eval",
+		callback = opts.callback,
+		started = vim.uv.hrtime(),
+	})
+
 	self.conn:write(code .. "\n", function(success, err)
 		if not success then
-			notify("Lila: Failed to send code - " .. (err or "unknown error"), vim.log.levels.ERROR)
+			self:_fail_pending("Failed to send code: " .. (err or "unknown error"))
 		end
 	end)
 end
@@ -217,30 +208,71 @@ function Client:connect(callback, timeout)
 		return
 	end
 
+	if callback then
+		table.insert(self.connect_waiters, callback)
+	end
+	if self.conn and self.conn:get_state() == connection.State.CONNECTING then
+		return
+	end
+
 	if self.conn then
 		self.conn:disconnect()
 	end
 
-	self.conn = connection.new({
-		host = self.config.host or "127.0.0.1",
-		port = self.config.port or 9090,
+	local resolved, resolve_error = address.resolve(self.config.address)
+	if not resolved then
+		self:_fail_pending(resolve_error)
+		for _, cb in ipairs(self.connect_waiters) do
+			cb(false, resolve_error)
+		end
+		self.connect_waiters = {}
+		return
+	end
+
+	self.resolved_address = resolved
+
+	local conn
+	conn = connection.new({
+		address = resolved,
 		on_data = function(data)
-			self:_handle_data(data)
+			if self.conn == conn then
+				self:_handle_data(data)
+			end
 		end,
 		on_state_change = function(state)
-			if state == connection.State.CONNECTED then
-				self:_setup_session()
-				self:_flush_queue()
-			elseif state == connection.State.DISCONNECTED then
-				notify("Lila: Disconnected from server", vim.log.levels.WARN)
+			if self.conn ~= conn then
+				return
+			end
+
+			if state == connection.State.DISCONNECTED or state == connection.State.ERROR then
+				self:_fail_pending("Disconnected from Lila")
 			end
 		end,
 		on_error = function(err)
-			notify("Lila: Connection error - " .. err, vim.log.levels.ERROR)
+			if self.conn == conn then
+				notify("Lila: Connection error - " .. err, vim.log.levels.ERROR)
+			end
 		end,
 	})
 
-	self.conn:connect(callback, timeout)
+	self.conn = conn
+	conn:connect(function(success, err)
+		if self.conn ~= conn then
+			return
+		end
+
+		if success then
+			self:_setup_session()
+			self:_flush_queue()
+		else
+			self:_fail_pending(err or "Connection failed")
+		end
+
+		for _, cb in ipairs(self.connect_waiters) do
+			cb(success, err)
+		end
+		self.connect_waiters = {}
+	end, timeout)
 end
 
 ---Disconnect from server
@@ -249,6 +281,8 @@ function Client:disconnect()
 		self.conn:disconnect()
 		notify("Lila: Disconnected", vim.log.levels.INFO)
 	end
+
+	self:_fail_pending("Disconnected")
 end
 
 ---Send code to server
@@ -271,6 +305,19 @@ function Client:send(code, opts)
 	self:_send_immediate(code, opts)
 end
 
+---Measure a control round trip over the current connection.
+---@param callback function|nil Receives the ping response
+function Client:ping(callback)
+	if not self:is_connected() then
+		if callback then
+			callback({ status = "error", message = "Not connected" })
+		end
+		return
+	end
+
+	self:_send_immediate("@ping", { kind = "ping", log_input = false, callback = callback })
+end
+
 ---Check if connected
 ---@return boolean
 function Client:is_connected()
@@ -291,12 +338,9 @@ function Client:cleanup()
 	if self.conn then
 		self.conn:disconnect()
 	end
-	if self.output_win and vim.api.nvim_win_is_valid(self.output_win) then
-		vim.api.nvim_win_close(self.output_win, true)
-	end
-	if self.output_buf and vim.api.nvim_buf_is_valid(self.output_buf) then
-		vim.api.nvim_buf_delete(self.output_buf, { force = true })
-	end
+
+	self:_fail_pending("Cleanup")
+	self.output:cleanup()
 end
 
 return M
