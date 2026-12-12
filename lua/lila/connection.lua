@@ -120,7 +120,8 @@ function Connection:_fail(err)
 	end
 end
 
----Connect over TCP, a native local pipe, or explicit Windows AF_UNIX.
+---Connect over TCP, a local socket, or a Windows named pipe.
+---Deliver data and terminal read events in stream order on the main loop.
 ---@param callback function|nil Receives success and optional error
 ---@param timeout number|nil Milliseconds
 function Connection:connect(callback, timeout)
@@ -191,18 +192,16 @@ function Connection:connect(callback, timeout)
 				return
 			end
 
-			if read_error then
-				self:_fail("Read error: " .. read_error)
-				return
-			end
-
-			if not data then
-				self:disconnect()
-				return
-			end
-
 			later(function()
-				if generation == self.generation and self.on_data then
+				if generation ~= self.generation then
+					return
+				end
+
+				if read_error then
+					self:_fail("Read error: " .. read_error)
+				elseif not data then
+					self:disconnect()
+				elseif self.on_data then
 					self.on_data(data)
 				end
 			end)
