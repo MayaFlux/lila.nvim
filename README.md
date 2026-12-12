@@ -47,6 +47,8 @@ nvim-treesitter is required for `evalNode`. The other eval commands work without
 
 ### MayaFlux and Lila
 
+lila.nvim requires MayaFlux 0.6 or newer.
+
 Lila ships as part of MayaFlux. The easiest way to install MayaFlux and get a project set up for live coding is [Weave](https://github.com/MayaFlux/Weave), the MayaFlux installer and project creator.
 
 **Install MayaFlux:** download and launch Weave from [Releases](https://github.com/MayaFlux/Weave/releases) and choose **Install MayaFlux**. Weave handles the full installation including dependencies and environment setup.
