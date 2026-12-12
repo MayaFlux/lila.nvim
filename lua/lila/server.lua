@@ -1,4 +1,5 @@
-local notify = vim.notify
+---Manage the optional standalone TCP lila_server process.
+---@module 'lila.server'
 
 local M = {}
 
@@ -15,96 +16,135 @@ M.State = {
 }
 
 ---@class Server
----@field job_id number|nil Job ID of running server
----@field state string Current server state
----@field config table Server configuration
----@field term_buf number|nil Terminal buffer handle
----@field term_win number|nil Terminal window handle
----@field on_ready function|nil Callback when server is ready
----@field on_exit function|nil Callback when server exits
----@field on_state_change function|nil Callback for state changes
+---@field config table Executable path and argv
+---@field job_id number|nil Neovim job identifier
+---@field state string Current process state
+---@field term_buf number|nil Process output buffer
+---@field term_win number|nil Process output window
+---@field stdout_partial string Incomplete stdout line
+---@field stop_callbacks function[] Callbacks awaiting process exit
+---@field on_ready function|nil Readiness callback
+---@field on_exit function|nil Process exit callback
+---@field on_state_change function|nil Process state callback
+---@field closed boolean Cleanup has released this manager
 local Server = {}
 Server.__index = Server
 
----Create new server instance
----@param config table Configuration {server_path, server_args, on_ready, on_exit, on_state_change}
+---Create a process manager without starting the process.
+---@param config table Path, argv, and lifecycle callbacks
 ---@return Server
 function M.new(config)
-	local self = setmetatable({
+	config = config or {}
+
+	return setmetatable({
+		config = config,
 		job_id = nil,
 		state = M.State.STOPPED,
-		config = config or {},
 		term_buf = nil,
 		term_win = nil,
+		stdout_partial = "",
+		stop_callbacks = {},
 		on_ready = config.on_ready,
 		on_exit = config.on_exit,
 		on_state_change = config.on_state_change,
+		closed = false,
 	}, Server)
-	return self
 end
 
----Set server state and trigger callback
----@param state string New state
+---Update the process state and notify its owner.
+---@param state string
 function Server:_set_state(state)
-	if self.state ~= state then
-		self.state = state
-		if self.on_state_change then
-			vim.schedule(function()
-				self.on_state_change(state)
-			end)
-		end
+	if self.state == state then
+		return
+	end
+
+	self.state = state
+	if self.on_state_change then
+		self.on_state_change(state)
 	end
 end
 
----Create terminal buffer for server output
----@param show boolean Whether to show the buffer immediately
----@return number buffer Buffer handle
-function Server:_create_terminal_buffer(show)
+---Create the output buffer and its local close mapping.
+---@return number
+function Server:_create_terminal_buffer()
 	if self.term_buf and vim.api.nvim_buf_is_valid(self.term_buf) then
-		if show then
-			self:show_terminal()
-		end
 		return self.term_buf
 	end
 
-	local buf = vim.api.nvim_create_buf(true, true)
-	vim.api.nvim_buf_set_name(buf, "lila-server")
-	vim.api.nvim_set_option_value("filetype", "lila-server", { buf = buf })
-	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
-	vim.api.nvim_set_option_value("swapfile", false, { buf = buf })
+	local buffer = vim.api.nvim_create_buf(false, true)
+	vim.api.nvim_buf_set_name(buffer, "lila-server")
+	vim.api.nvim_set_option_value("buftype", "nofile", { buf = buffer })
+	vim.api.nvim_set_option_value("filetype", "lila-server", { buf = buffer })
+	vim.api.nvim_set_option_value("swapfile", false, { buf = buffer })
 
-	vim.api.nvim_buf_set_keymap(buf, "n", "q", ":lua require('lila.server').hide_terminal()<CR>", {
-		noremap = true,
-		silent = true,
-		desc = "Hide server terminal",
-	})
+	vim.keymap.set("n", "q", function()
+		self:hide_terminal()
+	end, { buffer = buffer, silent = true, desc = "Hide Lila server output" })
 
-	self.term_buf = buf
-
-	if show then
-		self:show_terminal()
-	end
-
-	return buf
+	self.term_buf = buffer
+	return buffer
 end
 
----Show terminal buffer in a window
-function Server:show_terminal()
-	if not self.term_buf or not vim.api.nvim_buf_is_valid(self.term_buf) then
-		self:_create_terminal_buffer(false)
+---Append complete process output lines to the scratch buffer.
+---@param lines string[]
+function Server:_append_lines(lines)
+	if self.closed or #lines == 0 then
+		return
 	end
+
+	local buffer = self:_create_terminal_buffer()
+	local existing = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
+	if #existing == 1 and existing[1] == "" then
+		vim.api.nvim_buf_set_lines(buffer, 0, -1, false, lines)
+	else
+		vim.api.nvim_buf_set_lines(buffer, -1, -1, false, lines)
+	end
+end
+
+---Assemble stdout fragments and detect one complete readiness line.
+---@param data string[]
+---@param callback function|nil
+function Server:_consume_stdout(data, callback)
+	local complete = {}
+
+	for index, fragment in ipairs(data) do
+		self.stdout_partial = self.stdout_partial .. fragment
+
+		if index < #data then
+			local line = self.stdout_partial:gsub("\r$", "")
+			self.stdout_partial = ""
+			table.insert(complete, line)
+
+			if self.state == M.State.STARTING and line:find("LILA_SERVER_READY", 1, true) then
+				self:_set_state(M.State.RUNNING)
+				if self.on_ready then
+					self.on_ready()
+				end
+				if callback then
+					callback(true)
+				end
+			end
+		end
+	end
+
+	self:_append_lines(complete)
+end
+
+---Open the process output in a split.
+function Server:show_terminal()
+	local buffer = self:_create_terminal_buffer()
 
 	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
 		vim.api.nvim_set_current_win(self.term_win)
 		return
 	end
 
-	self.term_win = vim.api.nvim_open_win(self.term_buf, true, {
-		vertical = true,
-	})
+	vim.cmd("botright vsplit")
+	self.term_win = vim.api.nvim_get_current_win()
+	vim.api.nvim_win_set_buf(self.term_win, buffer)
 end
 
----Hide terminal window (keep buffer)
+---Close the process output split while keeping the buffer.
 function Server:hide_terminal()
 	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
 		vim.api.nvim_win_close(self.term_win, false)
@@ -112,7 +152,7 @@ function Server:hide_terminal()
 	end
 end
 
----Toggle terminal window visibility
+---Toggle the process output split.
 function Server:toggle_terminal()
 	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
 		self:hide_terminal()
@@ -121,145 +161,125 @@ function Server:toggle_terminal()
 	end
 end
 
----Start the server
----@param callback function|nil Called with (success: boolean, err: string|nil)
+---Start the configured executable and wait for LILA_SERVER_READY.
+---@param callback function|nil Receives success and optional error
 function Server:start(callback)
+	if self.closed then
+		if callback then
+			callback(false, "Server manager is closed")
+		end
+		return
+	end
+
 	if self.job_id then
-		notify("Lila: Server is already running", vim.log.levels.WARN)
 		if callback then
 			callback(false, "Server already running")
 		end
 		return
 	end
 
+	local argv = { self.config.server_path or "lila_server" }
+	vim.list_extend(argv, self.config.server_args or {})
+
+	self.stdout_partial = ""
 	self:_set_state(M.State.STARTING)
 
-	local cur_win = vim.api.nvim_get_current_win()
-	local buf = self:_create_terminal_buffer(true)
-	local ready = false
-
-	self.job_id = vim.fn.jobstart(self.config.server_path, {
+	local started, job_id = pcall(vim.fn.jobstart, argv, {
 		cwd = vim.fn.getcwd(),
-		term = true,
-		on_stdout = function(_, data, _)
-			for _, line in ipairs(data) do
-				if line:match("Ready for Live") and not ready then
-					ready = true
-					vim.schedule(function()
-						self:_set_state(M.State.RUNNING)
-						notify("Lila: Server ready", vim.log.levels.INFO)
-						if self.on_ready then
-							self.on_ready()
-						end
-						if callback then
-							callback(true)
-						end
-					end)
-				end
-			end
-		end,
-		on_exit = function(_, exit_code, _)
-			local prev_job_id = self.job_id
-			self.job_id = nil
-			self:_set_state(M.State.STOPPED)
-
-			vim.schedule(function()
-				local msg = "Lila: Server stopped"
-				if exit_code ~= 0 then
-					msg = msg .. " (exit code: " .. exit_code .. ")"
-				end
-				notify(msg, exit_code == 0 and vim.log.levels.INFO or vim.log.levels.ERROR)
-
-				if self.on_exit then
-					self.on_exit(exit_code)
-				end
-
-				if not ready and callback then
-					callback(false, "Server exited before ready signal")
-				end
-			end)
-		end,
 		stdout_buffered = false,
 		stderr_buffered = false,
-	})
-
-	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
-		vim.api.nvim_set_current_win(cur_win)
-	end
-
-	if self.job_id <= 0 then
-		self.job_id = nil
-		self:_set_state(M.State.STOPPED)
-		notify("Lila: Failed to start server", vim.log.levels.ERROR)
-		if callback then
-			callback(false, "Failed to start server process")
-		end
-	end
-end
-
----Stop the server
----@param callback function|nil Called when stopped
-function Server:stop(callback)
-	if not self.job_id then
-		notify("Lila: Server is not running", vim.log.levels.WARN)
-		if callback then
-			callback()
-		end
-		return
-	end
-
-	self:_set_state(M.State.STOPPING)
-	vim.fn.jobstop(self.job_id)
-
-	vim.defer_fn(function()
-		if self.job_id then
-			vim.fn.jobstop(self.job_id)
+		on_stdout = function(_, data)
+			self:_consume_stdout(data, callback)
+		end,
+		on_stderr = function(_, data)
+			local lines = {}
+			for _, line in ipairs(data) do
+				if line ~= "" then
+					table.insert(lines, line)
+				end
+			end
+			self:_append_lines(lines)
+		end,
+		on_exit = function(_, exit_code)
+			local was_starting = self.state == M.State.STARTING
 			self.job_id = nil
 			self:_set_state(M.State.STOPPED)
-		end
-		if callback then
-			callback()
-		end
-	end, 1000)
-end
 
----Restart the server
----@param callback function|nil Called with (success: boolean, err: string|nil)
-function Server:restart(callback)
-	if not self.job_id then
-		self:start(callback)
+			if was_starting and callback then
+				callback(false, "Server exited before ready signal")
+			end
+			if self.on_exit then
+				self.on_exit(exit_code)
+			end
+
+			local callbacks = self.stop_callbacks
+			self.stop_callbacks = {}
+			for _, stopped in ipairs(callbacks) do
+				stopped()
+			end
+		end,
+	})
+
+	if not started or job_id <= 0 then
+		self:_set_state(M.State.STOPPED)
+		if callback then
+			callback(false, "Failed to start server process: " .. tostring(job_id))
+		end
 		return
 	end
 
+	self.job_id = job_id
+end
+
+---Stop the managed process and call back after it exits.
+---@param callback function|nil
+function Server:stop(callback)
+	if not self.job_id then
+		if callback then
+			callback()
+		end
+		return
+	end
+
+	if callback then
+		table.insert(self.stop_callbacks, callback)
+	end
+
+	if self.state ~= M.State.STOPPING then
+		self:_set_state(M.State.STOPPING)
+		vim.fn.jobstop(self.job_id)
+	end
+end
+
+---Restart the managed process after its previous instance exits.
+---@param callback function|nil Receives success and optional error
+function Server:restart(callback)
 	self:stop(function()
-		vim.defer_fn(function()
-			self:start(callback)
-		end, 500)
+		self:start(callback)
 	end)
 end
 
----Check if server is running
+---Return whether the process exists.
 ---@return boolean
 function Server:is_running()
 	return self.job_id ~= nil
 end
 
----Get current state
+---Return the process state.
 ---@return string
 function Server:get_state()
 	return self.state
 end
 
----Cleanup resources
+---Stop the process and release its output window and buffer.
 function Server:cleanup()
-	if self.job_id then
-		self:stop()
-	end
-	if self.term_win and vim.api.nvim_win_is_valid(self.term_win) then
-		vim.api.nvim_win_close(self.term_win, true)
-	end
+	self.closed = true
+	self:stop()
+	self:hide_terminal()
+
 	if self.term_buf and vim.api.nvim_buf_is_valid(self.term_buf) then
 		vim.api.nvim_buf_delete(self.term_buf, { force = true })
+		self.term_buf = nil
 	end
 end
 

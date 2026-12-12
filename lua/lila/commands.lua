@@ -1,3 +1,6 @@
+---Register Lila evaluation, connection, and output commands.
+---@module 'lila.commands'
+
 local extraction = require("lila.code_extraction")
 
 ---Flash highlight on a range of lines
@@ -16,6 +19,15 @@ local M = {}
 
 local session = nil
 
+---Report a failed standalone process command to the user.
+---@param ok boolean|nil
+---@param err string|nil
+local function report_server_result(ok, err)
+	if ok == false then
+		vim.notify("Lila: " .. (err or "Standalone server command failed"), vim.log.levels.ERROR)
+	end
+end
+
 ---Initialize with session instance
 ---@param session_instance Session The global session instance
 function M.init(session_instance)
@@ -31,7 +43,6 @@ function M.eval_line()
 
 	local buf = vim.api.nvim_get_current_buf()
 	local line_nr = vim.api.nvim_win_get_cursor(0)[1] - 1
-	local code = vim.api.nvim_get_current_line()
 	flash_range(buf, line_nr, line_nr)
 
 	local code = extraction.get_current_line()
@@ -111,7 +122,7 @@ function M.start_server()
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
-	session:start_server()
+	session:start_server(report_server_result)
 end
 
 ---Stop server
@@ -120,7 +131,7 @@ function M.stop_server()
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
-	session:stop_server()
+	session:stop_server(report_server_result)
 end
 
 ---Restart server
@@ -129,7 +140,7 @@ function M.restart_server()
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
-	session:restart_server()
+	session:restart_server(report_server_result)
 end
 
 ---Toggle server terminal
@@ -159,36 +170,37 @@ function M.hide_server_terminal()
 	session:hide_server_terminal()
 end
 
----Connect to server
-function M.connect()
+---Connect to the configured address or a user-selected address.
+---@param target string|nil
+function M.connect(target)
 	if not session then
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
-	session:connect_client()
+
+	if target and target ~= "" then
+		session:connect_host(target, function(success, err)
+			if not success then
+				vim.notify("Lila: Failed to connect - " .. (err or "unknown error"), vim.log.levels.ERROR)
+			end
+		end)
+	else
+		session:connect_client()
+	end
 end
 
----Connect to a host:port directly (for MayaFluxHost)
-function M.connect_host(host, port)
-	vim.ui.input({ prompt = "Host:port (e.g. 127.0.0.1:9090): ", default = "127.0.0.1:9090" }, function(input)
+---Prompt for an explicit endpoint and connect to it.
+function M.connect_host()
+	if not session then
+		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
+		return
+	end
+
+	vim.ui.input({ prompt = "Lila address (auto, unix:, pipe:, tcp:): ", default = "auto" }, function(input)
 		if not input or input == "" then
 			return
 		end
-		local ih, ip = input:match("^([^:]+):(%d+)$")
-		if ih and ip then
-			session:connect_host(ih, tonumber(ip), function(success, err)
-				if success then
-					vim.notify("Lila: Connected to " .. ih .. ":" .. ip, vim.log.levels.INFO)
-				else
-					vim.notify(
-						"Lila: Failed to connect to " .. ih .. ":" .. ip .. " - " .. (err or "unknown error"),
-						vim.log.levels.ERROR
-					)
-				end
-			end)
-		else
-			vim.notify("Lila: invalid format, expected host:port", vim.log.levels.ERROR)
-		end
+		M.connect(input)
 	end)
 end
 
@@ -237,28 +249,37 @@ function M.clear_output()
 	session:clear_output()
 end
 
----Show status
+---Show the selected endpoint and current connection status.
 function M.show_status()
 	if not session then
 		vim.notify("Lila: Not initialized", vim.log.levels.ERROR)
 		return
 	end
 
-	local status = session:get_status()
-	local lines = {
-		"Lila Status:",
-		"",
-		"Session ID: " .. status.session_id,
-		"",
-		"Server:",
-		"  Running: " .. tostring(status.server.running),
-		"  State: " .. status.server.state,
-		"",
-		"Client:",
-		"  Connected: " .. tostring(status.client.connected),
-		"  State: " .. status.client.state,
-	}
-	vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+	local function display()
+		local status = session:get_status()
+		local lines = {
+			"Lila status",
+			"  Address: " .. (status.resolved_address or status.address),
+			"  Client: " .. status.client.state,
+			"  Pending: " .. tostring(status.client.pending),
+			"  Server: " .. (status.server.enabled and status.server.state or "disabled"),
+		}
+
+		if status.client.ping_ms then
+			table.insert(lines, string.format("  Ping: %.1f ms", status.client.ping_ms))
+		end
+
+		vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+	end
+
+	if session.client:is_connected() then
+		session.client:ping(function()
+			display()
+		end)
+	else
+		display()
+	end
 end
 
 ---Setup user commands
@@ -305,13 +326,13 @@ function M.setup_commands()
 		M.hide_server_terminal()
 	end, { desc = "Hide server terminal" })
 
-	cmd("LilaConnect", function()
-		M.connect()
-	end, { desc = "Connect to Lila server" })
+	cmd("LilaConnect", function(opts)
+		M.connect(opts.args)
+	end, { nargs = "?", desc = "Connect to configured or explicit Lila address" })
 
 	cmd("LilaConnectHost", function()
 		M.connect_host()
-	end, { desc = "Connect directly to a MayaFluxHost at host:port" })
+	end, { desc = "Prompt for a MayaFluxHost Lila address" })
 
 	cmd("LilaDisconnect", function()
 		M.disconnect()
